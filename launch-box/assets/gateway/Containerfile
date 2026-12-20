@@ -1,0 +1,24 @@
+# Generic per-session network gateway for launch-box containers.
+# Started by the launcher with NET_ADMIN and net.ipv4.ip_forward=1 (gateway
+# container only); filtering rules come from GW_HTTP / GW_OTHER (see entrypoint.sh).
+# Debian, not Alpine: Alpine's dnsmasq is built without nftset support.
+FROM docker.io/library/debian:trixie-slim
+
+# squid-openssl: plain squid uses GnuTLS and lacks SNI peek (ssl_bump).
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      squid-openssl dnsmasq-base nftables iproute2 openssl \
+ && rm -rf /var/lib/apt/lists/* \
+ && openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
+      -subj "/CN=launchbox-gateway" \
+      -keyout /etc/squid/gateway.pem -out /etc/squid/gateway.pem \
+ && chown root:proxy /etc/squid/gateway.pem \
+ && chmod 640 /etc/squid/gateway.pem
+
+COPY squid.conf /etc/squid/squid.conf
+COPY dnsmasq.conf /etc/dnsmasq.conf
+COPY entrypoint.sh ready.sh /usr/local/bin/
+RUN mkdir -p /etc/dnsmasq.d \
+ && chmod 755 /usr/local/bin/entrypoint.sh /usr/local/bin/ready.sh
+
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

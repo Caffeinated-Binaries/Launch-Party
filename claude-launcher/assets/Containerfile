@@ -1,0 +1,5 @@
+FROM docker.io/library/node:22
+RUN npm i -g @anthropic-ai/claude-code
+ENV LANG=C.UTF-8 \
+    LC_ALL=C.UTF-8
+CMD ["claude"]

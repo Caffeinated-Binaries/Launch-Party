@@ -1,0 +1,63 @@
+# Host-only launcher config (~/.launchparty-claude/config.toml).
+# Never mounted in the container, so the agent can neither read nor modify it.
+
+# Podman image to run.
+image = "localhost/launchbox/claude:latest"
+
+# Optional path to the host-installed 'claude' binary used with '--no-sandbox --'.
+# Leave empty to disable host passthrough.
+host_binary = ""
+
+# Extra mounts in Podman -v syntax: "source:target[:options]".
+# Relative sources resolve against ~/.launchparty-claude; the source must exist.
+volumes = [
+    # Maven cache for the sandbox
+    # ".m2:/home/node/.m2",
+    # Maven settings for the sandbox, read-only
+    # "m2-settings.xml:/home/node/.m2/settings.xml:ro",
+]
+
+[isolation]
+# OCI runtime of the container.
+# "": Podman's default (crun/runc), container shares the host kernel.
+# "runsc": gVisor on KVM, a user-space kernel with its own network stack.
+# Requires Podman >= 5.2.0, /dev/kvm access, and runsc installed on the host.
+# Slower on syscall-heavy work (many small files, builds).
+runtime = ""
+
+[gateway]
+# Each session runs on its own internal network; a gateway container is its
+# only route out and filters traffic against [network] below.
+# false: direct, unfiltered internet access on Podman's default network.
+enabled = true
+# Podman image of the gateway.
+image = "localhost/launchbox/gateway:latest"
+
+# Allowed outbound destinations when [gateway] enabled = true.
+# Nothing listed = no outbound network access at all.
+[network]
+# Web traffic (TCP 80/443), filtered by hostname (Host header / TLS SNI).
+# "x" = x only, "*.x" = subdomains of x (not x itself).
+http = [
+    # Claude Code (API, login, telemetry)
+    "anthropic.com",
+    "*.anthropic.com",
+    "claude.ai",
+    "*.claude.ai",
+    "claude.com",
+    "*.claude.com",
+    # Git over HTTPS / GitHub
+    # "github.com",
+    # "*.githubusercontent.com",
+    # npm
+    # "registry.npmjs.org",
+    # Maven Central
+    # "repo.maven.apache.org",
+]
+# Non-web exceptions: "host:port" (TCP) or "host:port/udp".
+# Opened for the IPs the gateway's DNS returns for that host.
+# TCP 80 and 443 always go through [network] http.
+other = [
+    # Git over SSH (prefer HTTPS)
+    # "github.com:22",
+]

@@ -1,0 +1,59 @@
+# Host-only launcher config (~/.launchparty-agy/config.toml).
+# Never mounted in the container, so the agent can neither read nor modify it.
+
+# Podman image to run.
+image = "localhost/launchbox/agy:latest"
+
+# Optional path to the host-installed 'agy' binary used with '--no-sandbox --'.
+# Leave empty to disable host passthrough.
+host_binary = ""
+
+# Extra mounts in Podman -v syntax: "source:target[:options]".
+# Relative sources resolve against ~/.launchparty-agy; the source must exist.
+volumes = [
+    # "GEMINI.md:/home/agy/.gemini/GEMINI.md:ro",
+    # ".m2:/home/agy/.m2",
+]
+
+[isolation]
+# OCI runtime of the container.
+# "": Podman's default (crun/runc), container shares the host kernel.
+# "runsc": gVisor on KVM, a user-space kernel with its own network stack.
+# Requires Podman >= 5.2.0, /dev/kvm access, and runsc installed on the host.
+# Slower on syscall-heavy work (many small files, builds).
+runtime = ""
+
+[gateway]
+# Each session runs on its own internal network; a gateway container is its
+# only route out and filters traffic against [network] below.
+# false: direct, unfiltered internet access on Podman's default network.
+enabled = false
+# Podman image of the gateway.
+image = "localhost/launchbox/gateway:latest"
+
+# Allowed outbound destinations when [gateway] enabled = true.
+# Nothing listed = no outbound network access at all.
+[network]
+# Web traffic (TCP 80/443), filtered by hostname (Host header / TLS SNI).
+# "x" = x only, "*.x" = subdomains of x (not x itself).
+http = [
+    # Google Antigravity (API, OAuth, model endpoints)
+    "antigravity.google",
+    "*.antigravity.google",
+    "accounts.google.com",
+    "*.googleapis.com",
+    # Git over HTTPS / GitHub
+    # "github.com",
+    # "*.githubusercontent.com",
+    # npm
+    # "registry.npmjs.org",
+    # Maven Central
+    # "repo.maven.apache.org",
+]
+# Non-web exceptions: "host:port" (TCP) or "host:port/udp".
+# Opened for the IPs the gateway's DNS returns for that host.
+# TCP 80 and 443 always go through [network] http.
+other = [
+    # Git over SSH (prefer HTTPS)
+    # "github.com:22",
+]
