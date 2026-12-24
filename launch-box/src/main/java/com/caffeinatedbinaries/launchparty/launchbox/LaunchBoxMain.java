@@ -94,9 +94,13 @@ public final class LaunchBoxMain {
         ? PodmanProcessBuilder.create()
         : PodmanProcessBuilder.run())
         .name(containerName)
+        .hostname(containerName)
         .rm()
         .interactive()
         .userns("keep-id")
+        .capDrop("ALL")
+        .securityOpt("no-new-privileges")
+        .tz("local")
         .env("LAUNCHBOX_CONTAINER_NAME", containerName)
         .env("LAUNCHBOX_RUNTIME", containersConfOverridePath != null ? PodmanIsolationHelper.RUNTIME_RUNSC : "default")
         .imageReference(config.container().image());
