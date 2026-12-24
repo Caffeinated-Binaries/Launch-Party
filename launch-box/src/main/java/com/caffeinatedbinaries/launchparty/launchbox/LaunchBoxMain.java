@@ -18,34 +18,34 @@ import java.nio.file.Path;
 
 public final class LaunchBoxMain {
   private static final String CONFIG_FILE_NAME = "config.toml";
+  private static final String PROP_APP_NAME = "launchbox.name";
+  private static final String PROP_DIR = "launchbox.dir";
 
   private LaunchBoxMain() {}
 
-  public static int run(final LauncherSpec spec, final String[] args) throws IOException {
+  public static void main(final String[] args) throws IOException {
+    System.exit(run(args));
+  }
+
+  public static int run(final String[] args) throws IOException {
     final ParsedArgs parsedArgs = ArgumentHelper.parseArgs(args);
 
     // If this is a training run shortcut exit
     if (parsedArgs.trainAot()) {
-      AOTTrainer.train(
-          spec.defaultConfigResource(),
-          rawConfig -> LaunchBoxConfigParser.parse(rawConfig, spec.defaultImage()));
+      AOTTrainer.train();
       return 0;
     }
 
-    // Home & config
-    final Path launchBoxDir = Path.of(System.getProperty("user.home"), spec.launchBoxDirName());
-    final Path containerHome = launchBoxDir.resolve("home");
-    Files.createDirectories(containerHome);
-    for (String subdir : spec.homeSubdirs()) {
-      Files.createDirectories(containerHome.resolve(subdir));
+    // Resolve launcher name, directory, and config file
+    final String appName = resolveAppName();
+    final Path launchBoxDir = resolveLaunchBoxDir(appName);
+    final Path configFile = launchBoxDir.resolve(CONFIG_FILE_NAME);
+    if (Files.notExists(configFile)) {
+      System.err.println("Config file not found: " + configFile);
+      return 1;
     }
 
-    // Load or create config
-    final LaunchBoxConfig config = LBConfigHelper.loadOrCreateDefault(
-        launchBoxDir.resolve(CONFIG_FILE_NAME),
-        spec.defaultConfigResource(),
-        rawConfig -> LaunchBoxConfigParser.parse(rawConfig, spec.defaultImage())
-    );
+    final LaunchBoxConfig config = LBConfigHelper.load(configFile, LaunchBoxConfigParser::parse);
 
     // Global shutdown hook setup
     final OrderedDelegatingShutdownHook orderedDelegatingShutdownHook
@@ -55,20 +55,28 @@ public final class LaunchBoxMain {
     // Bypass sandbox and run the host executable directly if requested
     if (parsedArgs.noSandbox()) {
       return runHostExecutable(
-          config.hostBinary(),
+          config.host().binary(),
           parsedArgs.forwardedArgs(),
           parsedArgs.verbose(),
           orderedDelegatingShutdownHook);
     }
 
-    // Working directory
-    final String cwd = Path.of("").toAbsolutePath().normalize().toString();
+    // Ensure configured host directories exist before mounting volumes
+    LBConfigHelper.ensureDirectories(config.host().ensureDirs(), launchBoxDir);
 
-    // Build forwarded command
+    // Build forwarded command (empty command lets the image's ENTRYPOINT/CMD run)
     final String[] forwardedArgs = parsedArgs.forwardedArgs();
-    final String[] imageCommand = new String[forwardedArgs.length + 1];
-    imageCommand[0] = spec.appName();
-    System.arraycopy(forwardedArgs, 0, imageCommand, 1, forwardedArgs.length);
+    final String configuredCommand = config.container().command();
+    final String[] imageCommand;
+    if (!configuredCommand.isEmpty()) {
+      imageCommand = new String[forwardedArgs.length + 1];
+      imageCommand[0] = configuredCommand;
+      System.arraycopy(forwardedArgs, 0, imageCommand, 1, forwardedArgs.length);
+    } else if (forwardedArgs.length > 0) {
+      imageCommand = forwardedArgs;
+    } else {
+      imageCommand = null;
+    }
 
     // Prepare kernel isolation if configured, we need to generate a config override to turn it on
     final Path containersConfOverridePath;
@@ -79,7 +87,8 @@ public final class LaunchBoxMain {
     }
 
     // Build podman command
-    final String containerName = PodmanProcessHelper.generateContainerName(imageCommand[0]);
+    final String containerNamePrefix = !configuredCommand.isEmpty() ? configuredCommand : appName;
+    final String containerName = PodmanProcessHelper.generateContainerName(containerNamePrefix);
     final boolean useGateway = config.gateway().enabled();
     final AbstractPodmanContainerProcessBuilder<?> podmanSandboxTargetProcessBuilder = (useGateway
         ? PodmanProcessBuilder.create()
@@ -87,17 +96,26 @@ public final class LaunchBoxMain {
         .name(containerName)
         .rm()
         .interactive()
-        .volume(containerHome.toAbsolutePath().toString().concat(":").concat(spec.containerHome()))
-        .volume(cwd.concat(":").concat(cwd))
         .userns("keep-id")
-        .workdir(cwd)
-        .env("HOME", spec.containerHome())
         .env("LAUNCHBOX_CONTAINER_NAME", containerName)
         .env("LAUNCHBOX_RUNTIME", containersConfOverridePath != null ? PodmanIsolationHelper.RUNTIME_RUNSC : "default")
-        .imageReference(config.image())
-        .imageCommand(imageCommand);
+        .imageReference(config.container().image());
 
-    spec.extraEnv().forEach(podmanSandboxTargetProcessBuilder::env);
+    if (imageCommand != null) {
+      podmanSandboxTargetProcessBuilder.imageCommand(imageCommand);
+    }
+
+    if (config.container().mountCwd() || config.container().setWdToCwd()) {
+      final String cwd = Path.of("").toAbsolutePath().normalize().toString();
+      if (config.container().mountCwd()) {
+        podmanSandboxTargetProcessBuilder.volume(cwd.concat(":").concat(cwd));
+      }
+      if (config.container().setWdToCwd()) {
+        podmanSandboxTargetProcessBuilder.workdir(cwd);
+      }
+    }
+
+    config.container().env().forEach(podmanSandboxTargetProcessBuilder::env);
 
     if (containersConfOverridePath != null) {
       podmanSandboxTargetProcessBuilder
@@ -111,8 +129,8 @@ public final class LaunchBoxMain {
       podmanSandboxTargetProcessBuilder.init().initPath(initWrapper.toString());
     }
 
-    // Add extra volumes from the config
-    for (String volumeSpec : config.volumes()) {
+    // Add volumes from the config
+    for (String volumeSpec : config.container().volumes()) {
       podmanSandboxTargetProcessBuilder.volume(LBConfigHelper.resolveVolume(volumeSpec, launchBoxDir));
     }
 
@@ -273,6 +291,26 @@ public final class LaunchBoxMain {
         e.printStackTrace(); // TODO log
       }
     };
+  }
+
+  private static String resolveAppName() {
+    final String explicitName = System.getProperty(PROP_APP_NAME);
+    if (explicitName != null && !explicitName.isBlank()) {
+      return explicitName.trim();
+    }
+    throw new IllegalStateException(
+        "Cannot determine launcher name (set -D" + PROP_APP_NAME + "=<name>)");
+  }
+
+  private static Path resolveLaunchBoxDir(final String appName) {
+    final String explicitDir = System.getProperty(PROP_DIR);
+    if (explicitDir != null && !explicitDir.isBlank()) {
+      final Path rawPath = Path.of(explicitDir.trim());
+      return rawPath.isAbsolute()
+          ? rawPath.normalize()
+          : Path.of(System.getProperty("user.home")).resolve(rawPath).toAbsolutePath().normalize();
+    }
+    return Path.of(System.getProperty("user.home"), ".launchparty-" + appName);
   }
 
   private static Path resolveInitWrapper() {

@@ -5,44 +5,18 @@ import com.electronwill.nightconfig.core.file.FileNotFoundAction;
 import com.electronwill.nightconfig.toml.TomlParser;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 public class LBConfigHelper {
   private LBConfigHelper() {}
 
-  public static <T extends LBConfig> T loadOrCreateDefault(
+  public static <T extends LBConfig> T load(
       final Path configFilePath,
-      final String defaultConfigResource,
-      final LBConfigParser<T> parser) throws IOException {
-    if (Files.notExists(configFilePath)) {
-      final Path parent = configFilePath.getParent();
-      if (parent != null) {
-        Files.createDirectories(parent);
-      }
-      try (InputStream in = LBConfigHelper.class.getResourceAsStream(defaultConfigResource)) {
-        if (in == null) {
-          throw new IOException("Default config resource not found: " + defaultConfigResource);
-        }
-        Files.copy(in, configFilePath);
-      }
-    }
-
+      final LBConfigParser<T> parser) {
     final CommentedConfig rawConfig = new TomlParser().parse(configFilePath, FileNotFoundAction.THROW_ERROR);
     return parser.parse(rawConfig);
-  }
-
-  public static <T extends LBConfig> T parseResource(
-      final String configResource,
-      final LBConfigParser<T> parser) throws IOException {
-    try (InputStream in = LBConfigHelper.class.getResourceAsStream(configResource)) {
-      if (in == null) {
-        throw new IOException("Config resource not found: " + configResource);
-      }
-      final CommentedConfig rawConfig = new TomlParser().parse(in);
-      return parser.parse(rawConfig);
-    }
   }
 
   public static <T extends LBConfig> T parseString(
@@ -50,6 +24,22 @@ public class LBConfigHelper {
       final LBConfigParser<T> parser) {
     final CommentedConfig rawConfig = new TomlParser().parse(toml);
     return parser.parse(rawConfig);
+  }
+
+  /**
+   * Ensures each configured host directory exists, resolving relative paths against {@code baseDir}.
+   */
+  public static void ensureDirectories(final List<String> dirs, final Path baseDir) throws IOException {
+    for (String dir : dirs) {
+      if (dir == null || dir.isBlank()) {
+        throw new IllegalArgumentException("Configured host.ensure_dirs entry must not be blank");
+      }
+      final Path rawPath = Path.of(dir);
+      final Path resolvedPath = rawPath.isAbsolute()
+          ? rawPath.normalize()
+          : baseDir.resolve(rawPath).toAbsolutePath().normalize();
+      Files.createDirectories(resolvedPath);
+    }
   }
 
   /**

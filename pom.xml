@@ -18,8 +18,6 @@
   </licenses>
 
   <modules>
-    <module>agy-launcher</module>
-    <module>claude-launcher</module>
     <module>launch-box</module>
   </modules>
 

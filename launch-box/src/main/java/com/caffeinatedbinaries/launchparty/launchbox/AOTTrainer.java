@@ -1,9 +1,8 @@
 package com.caffeinatedbinaries.launchparty.launchbox;
 
-import com.caffeinatedbinaries.launchparty.launchbox.config.LBConfig;
 import com.caffeinatedbinaries.launchparty.launchbox.config.LBConfigHelper;
-import com.caffeinatedbinaries.launchparty.launchbox.config.LBConfigParser;
 import com.caffeinatedbinaries.launchparty.launchbox.config.LBGatewayConfigParser;
+import com.caffeinatedbinaries.launchparty.launchbox.config.LaunchBoxConfigParser;
 import com.caffeinatedbinaries.launchparty.launchbox.podman.PodmanIsolationHelper;
 import com.caffeinatedbinaries.launchparty.launchbox.podman.PodmanProcessBuilder;
 import com.caffeinatedbinaries.launchparty.launchbox.podman.PodmanProcessHelper;
@@ -14,10 +13,21 @@ import java.nio.file.Path;
 
 public class AOTTrainer {
   private static final String SAMPLE_TOML = """
+      [container]
       image = "localhost/launchbox/train:latest"
+      command = "train"
+      mount_cwd = true
+      set_wd_to_cwd = true
       volumes = [
         "/tmp:/tmp:ro",
       ]
+
+      [container.env]
+      HOME = "/home/train"
+
+      [host]
+      binary = ""
+      ensure_dirs = []
 
       [isolation]
       runtime = ""
@@ -34,12 +44,6 @@ public class AOTTrainer {
   private AOTTrainer() {}
 
   public static void train() throws IOException {
-    train(null, null);
-  }
-
-  public static void train(
-      final String defaultConfigResource,
-      final LBConfigParser<?> configParser) throws IOException {
     // Shutdown hook
     final OrderedDelegatingShutdownHook shutdownHook = new OrderedDelegatingShutdownHook();
     Runtime.getRuntime().addShutdownHook(new Thread(shutdownHook::executeHooks));
@@ -53,19 +57,9 @@ public class AOTTrainer {
     System.getenv("TERM");
 
     // TOML parser + LBConfigHelper + volume resolution
-    LBConfigHelper.parseString(SAMPLE_TOML, raw -> {
-      raw.get("image");
-      raw.get("volumes");
-      raw.get("isolation.runtime");
-      LBGatewayConfigParser.parseGateway(raw);
-      LBGatewayConfigParser.parseNetwork(raw);
-      return new LBConfig() {};
-    });
+    LBConfigHelper.parseString(SAMPLE_TOML, LaunchBoxConfigParser::parse);
     PodmanIsolationHelper.isRunsc(PodmanIsolationHelper.RUNTIME_DEFAULT);
     PodmanIsolationHelper.isRunsc(PodmanIsolationHelper.RUNTIME_RUNSC);
-    if (defaultConfigResource != null && configParser != null) {
-      LBConfigHelper.parseResource(defaultConfigResource, configParser);
-    }
     final String resolvedVolume = LBConfigHelper.resolveVolume(cwd + ":" + cwd + ":ro", cwd);
 
     // PodmanProcessBuilder + ProcessRunner
