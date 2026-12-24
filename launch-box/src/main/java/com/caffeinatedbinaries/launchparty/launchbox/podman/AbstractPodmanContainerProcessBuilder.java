@@ -6,10 +6,12 @@ public abstract class AbstractPodmanContainerProcessBuilder<SELF extends Abstrac
     extends AbstractPodmanProcessBuilder<SELF> {
   private final Set<String> shortOps;
   private String name;
+  private String hostname;
   private boolean rm;
   private boolean init;
   private String initPath;
   private String userns;
+  private String tz;
   private String workdir;
   private String imageReference;
   private String[] imageCommand;
@@ -17,6 +19,8 @@ public abstract class AbstractPodmanContainerProcessBuilder<SELF extends Abstrac
   private final Map<String, String> env;
   private final Map<String, String> labels;
   private final Set<String> capAdds;
+  private final Set<String> capDrops;
+  private final Set<String> securityOpts;
   private final Map<String, String> sysctls;
   private final List<String> networks;
   private final List<String> dnsServers;
@@ -30,6 +34,8 @@ public abstract class AbstractPodmanContainerProcessBuilder<SELF extends Abstrac
     this.env = new LinkedHashMap<>();
     this.labels = new LinkedHashMap<>();
     this.capAdds = new LinkedHashSet<>();
+    this.capDrops = new LinkedHashSet<>();
+    this.securityOpts = new LinkedHashSet<>();
     this.sysctls = new LinkedHashMap<>();
     this.networks = new ArrayList<>();
     this.dnsServers = new ArrayList<>();
@@ -41,6 +47,11 @@ public abstract class AbstractPodmanContainerProcessBuilder<SELF extends Abstrac
 
   public SELF name(final String name) {
     this.name = name;
+    return self();
+  }
+
+  public SELF hostname(final String hostname) {
+    this.hostname = hostname;
     return self();
   }
 
@@ -74,6 +85,11 @@ public abstract class AbstractPodmanContainerProcessBuilder<SELF extends Abstrac
     return self();
   }
 
+  public SELF tz(final String tz) {
+    this.tz = tz;
+    return self();
+  }
+
   public SELF workdir(final String workdir) {
     this.workdir = workdir;
     return self();
@@ -96,6 +112,16 @@ public abstract class AbstractPodmanContainerProcessBuilder<SELF extends Abstrac
 
   public SELF capAdd(final String capability) {
     this.capAdds.add(capability);
+    return self();
+  }
+
+  public SELF capDrop(final String capability) {
+    this.capDrops.add(capability);
+    return self();
+  }
+
+  public SELF securityOpt(final String securityOpt) {
+    this.securityOpts.add(securityOpt);
     return self();
   }
 
@@ -131,6 +157,11 @@ public abstract class AbstractPodmanContainerProcessBuilder<SELF extends Abstrac
       command.add(this.name);
     }
 
+    if (this.hostname != null) {
+      command.add("--hostname");
+      command.add(this.hostname);
+    }
+
     if (this.rm) {
       command.add("--rm");
     }
@@ -156,6 +187,11 @@ public abstract class AbstractPodmanContainerProcessBuilder<SELF extends Abstrac
       command.add(this.userns);
     }
 
+    if (this.tz != null) {
+      command.add("--tz");
+      command.add(this.tz);
+    }
+
     if (this.workdir != null) {
       command.add("-w");
       command.add(this.workdir);
@@ -174,6 +210,16 @@ public abstract class AbstractPodmanContainerProcessBuilder<SELF extends Abstrac
     this.capAdds.forEach(capability -> {
       command.add("--cap-add");
       command.add(capability);
+    });
+
+    this.capDrops.forEach(capability -> {
+      command.add("--cap-drop");
+      command.add(capability);
+    });
+
+    this.securityOpts.forEach(securityOpt -> {
+      command.add("--security-opt");
+      command.add(securityOpt);
     });
 
     this.sysctls.forEach((key, value) -> {
