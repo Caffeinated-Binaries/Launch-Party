@@ -1,20 +1,40 @@
 # Host-only launcher config (~/.launchparty-claude/config.toml).
 # Never mounted in the container, so the agent can neither read nor modify it.
 
+[container]
 # Podman image to run.
 image = "localhost/launchbox/claude:latest"
-
-# Optional path to the host-installed 'claude' binary used with '--no-sandbox --'.
-# Leave empty to disable host passthrough.
-host_binary = ""
-
-# Extra mounts in Podman -v syntax: "source:target[:options]".
+# Command to run inside the container (forwarded CLI args are appended).
+# Leave empty ("") to use the image's default ENTRYPOINT/CMD.
+command = "claude"
+# Mount the current working directory into the container at the same path.
+mount_cwd = true
+# Set the container working directory to the current working directory.
+set_wd_to_cwd = true
+# Mounts in Podman -v syntax: "source:target[:options]".
 # Relative sources resolve against ~/.launchparty-claude; the source must exist.
 volumes = [
+    "home:/home/node",
     # Maven cache for the sandbox
     # ".m2:/home/node/.m2",
     # Maven settings for the sandbox, read-only
     # "m2-settings.xml:/home/node/.m2/settings.xml:ro",
+]
+
+# Environment variables set inside the container.
+[container.env]
+HOME = "/home/node"
+CLAUDE_CONFIG_DIR = "/home/node/.claude"
+DISABLE_AUTOUPDATER = "1"
+
+[host]
+# Optional path to the host-installed 'claude' binary used with '--no-sandbox --'.
+# Leave empty to disable host passthrough.
+binary = ""
+# Host directories (relative to ~/.launchparty-claude) to create if missing before mounting volumes.
+ensure_dirs = [
+    "home",
+    "home/.claude",
 ]
 
 [isolation]

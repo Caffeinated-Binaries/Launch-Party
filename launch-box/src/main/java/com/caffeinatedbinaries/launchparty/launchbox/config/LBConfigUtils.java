@@ -3,7 +3,10 @@ package com.caffeinatedbinaries.launchparty.launchbox.config;
 import com.electronwill.nightconfig.core.UnmodifiableConfig;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 public class LBConfigUtils {
   private LBConfigUtils() {}
@@ -64,5 +67,31 @@ public class LBConfigUtils {
       result.add(str);
     }
     return result;
+  }
+
+  public static Map<String, String> getStringMapOrEmpty(final UnmodifiableConfig rawConfig, final String key) {
+    final Object value = rawConfig.get(key);
+    if (value == null) {
+      return Map.of();
+    }
+    if (!(value instanceof UnmodifiableConfig table)) {
+      throw new IllegalArgumentException(
+          "Config '" + key + "' must be a table of strings, got: " + value.getClass().getSimpleName());
+    }
+    final Map<String, String> result = new LinkedHashMap<>();
+    for (UnmodifiableConfig.Entry entry : table.entrySet()) {
+      final String entryKey = entry.getKey();
+      if (entryKey == null || entryKey.isBlank()) {
+        throw new IllegalArgumentException("Config '" + key + "' contains a blank key");
+      }
+      final Object entryValue = entry.getValue();
+      if (!(entryValue instanceof String str)) {
+        throw new IllegalArgumentException(
+            "Config '" + key + "." + entryKey + "' must be a string, got: "
+                + (entryValue == null ? "null" : entryValue.getClass().getSimpleName()));
+      }
+      result.put(entryKey, str);
+    }
+    return Collections.unmodifiableMap(result);
   }
 }

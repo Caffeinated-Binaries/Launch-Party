@@ -1,18 +1,36 @@
 # Host-only launcher config (~/.launchparty-agy/config.toml).
 # Never mounted in the container, so the agent can neither read nor modify it.
 
+[container]
 # Podman image to run.
 image = "localhost/launchbox/agy:latest"
-
-# Optional path to the host-installed 'agy' binary used with '--no-sandbox --'.
-# Leave empty to disable host passthrough.
-host_binary = ""
-
-# Extra mounts in Podman -v syntax: "source:target[:options]".
+# Command to run inside the container (forwarded CLI args are appended).
+# Leave empty ("") to use the image's default ENTRYPOINT/CMD.
+command = "agy"
+# Mount the current working directory into the container at the same path.
+mount_cwd = true
+# Set the container working directory to the current working directory.
+set_wd_to_cwd = true
+# Mounts in Podman -v syntax: "source:target[:options]".
 # Relative sources resolve against ~/.launchparty-agy; the source must exist.
 volumes = [
+    "home:/home/agy",
     # "GEMINI.md:/home/agy/.gemini/GEMINI.md:ro",
     # ".m2:/home/agy/.m2",
+]
+
+# Environment variables set inside the container.
+[container.env]
+HOME = "/home/agy"
+
+[host]
+# Optional path to the host-installed 'agy' binary used with '--no-sandbox --'.
+# Leave empty to disable host passthrough.
+binary = ""
+# Host directories (relative to ~/.launchparty-agy) to create if missing before mounting volumes.
+ensure_dirs = [
+    "home",
+    "home/.gemini",
 ]
 
 [isolation]
